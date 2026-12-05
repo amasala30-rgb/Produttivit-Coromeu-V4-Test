@@ -267,7 +267,7 @@ $('restore-local-draft').onclick=()=>offerDraft($('date').value);
 const cloudSaveBeforeDraft=cloudSave;cloudSave=async function(){let saved=await cloudSaveBeforeDraft();if(saved)clearDraft($('date').value);return saved};
 
 try{
- firebase.initializeApp(FIREBASE_CONFIG);auth=firebase.auth();store=firebase.firestore();
+ throw Error('Versione di prova: Firebase disattivato');
  auth.onAuthStateChanged(async u=>{who=u&&allowedNames[u.uid]?u:null;$('login-fields').classList.toggle('hidden',!!who);$('cloud-actions').classList.toggle('hidden',!who);$('save').disabled=!who;if(who){try{await fetchCloud();openDay(today())}catch(e){cloudMessage('Errore database: '+e.message)}}else cloudMessage(u?'Account non autorizzato':'Accedi per lavorare sull’archivio condiviso')});
 }catch(e){cloudMessage('Firebase non disponibile: serve Internet. '+e.message);$('save').disabled=true}
 
@@ -1150,4 +1150,32 @@ observer.observe(root,{childList:true,subtree:false});
 draw();
 })();
 
+
+;(()=>{
+const fields={pieces:'pieces',revenue:'revenue',salesKg:'sales-kg',cleaningHours:'cleaning-hours',cartsSanitized:'carts-sanitized'};
+function plan(x,names){
+ if(!x||typeof x!=='object'||Array.isArray(x)||x.version!==1)throw Error('Formato versione 1 richiesto');
+ if(Object.keys(x).some(k=>!['version','date','people','production',...Object.keys(fields)].includes(k)))throw Error('Campo non supportato');
+ if(typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||!Number.isFinite(Date.parse(x.date))||new Date(x.date).toISOString().slice(0,10)!==x.date)throw Error('Data non valida');
+ const changes=[];
+ function obj(v){if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Oggetto non valido');return v}
+ function num(v,k,integer=false){if(typeof v!=='number'||!Number.isFinite(v)||v<0||(integer&&!Number.isInteger(v)))throw Error('Valore non valido: '+k);return v}
+ for(const [k,v] of Object.entries(x.production===undefined?{}:obj(x.production))){if(!Object.hasOwn(PROD_FIELDS,k))throw Error('Prodotto sconosciuto: '+k);changes.push({id:'prod_'+k,value:num(v,k),label:PROD_FIELDS[k]})}
+ for(const [k,id] of Object.entries(fields))if(Object.hasOwn(x,k))changes.push({id,value:num(x[k],k,['pieces','cartsSanitized'].includes(k)),label:k});
+ for(const [name,p] of Object.entries(x.people===undefined?{}:obj(x.people))){
+ if(!names.includes(name))throw Error('Operatore sconosciuto: '+name);
+ for(const [k,v] of Object.entries(obj(p))){if(!['in','out'].includes(k)||typeof v!=='string'||mins(v)===null)throw Error('Orario non valido: '+name);changes.push({name,field:k,value:v,label:name+' '+k})}
+ }
+ if(!changes.length)throw Error('Nessun dato da importare');
+ return changes;
+}
+const panel=document.createElement('details');panel.className='card';panel.innerHTML='<summary>Importa dati da ChatGPT · TEST</summary><p>Solo anteprima: nessuna scrittura Firebase. Incolla i dati JSON della giornata.</p><textarea id="ai-import-text" rows="8" style="width:100%"></textarea><button type="button" class="btn alt" id="ai-import-preview">Verifica dati</button><pre id="ai-import-result" style="white-space:pre-wrap"></pre><button type="button" class="btn alt" id="ai-import-apply" disabled>Compila modulo di prova</button>';
+$('cloud-card').after(panel);
+let pending=null;
+const input=$('ai-import-text'),out=$('ai-import-result'),apply=$('ai-import-apply');
+input.oninput=()=>{pending=null;apply.disabled=true;out.textContent=''};
+$('ai-import-preview').onclick=()=>{try{const x=JSON.parse(input.value);const changes=plan(x,[...db.staff,...extra]);if(x.date!==$('date').value)throw Error('Seleziona prima la data '+x.date);pending={x,changes};out.textContent=changes.map(c=>c.label+': '+c.value).join('\n');apply.disabled=false}catch(e){pending=null;apply.disabled=true;out.textContent=e.message}};
+apply.onclick=()=>{try{if(!pending||pending.x.date!==$('date').value)throw Error('Ripeti la verifica');const changes=plan(pending.x,[...db.staff,...extra]);const targets=changes.map(c=>c.id?$(c.id):[...document.querySelectorAll('#people-inputs .person')].find(el=>el.dataset.name===c.name)?.querySelector('.'+c.field));if(targets.some(t=>!t))throw Error('Campo non disponibile');if(!confirm('Compilare solo i campi indicati, senza salvare?'))return;changes.forEach((c,i)=>targets[i].value=c.value);update();out.textContent='Modulo compilato. Nessun dato inviato a Firebase.';apply.disabled=true;pending=null}catch(e){out.textContent=e.message}};
+// Isolamento: in questa variante non sono consentiti accesso o salvataggi cloud.
+})();
 </script></body></html>
